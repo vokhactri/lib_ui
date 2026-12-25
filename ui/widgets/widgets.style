@@ -1664,6 +1664,22 @@ defaultWindowTitle: WindowTitle {
 	};
 }
 
+adwaitaWindowRadius: 15px;
+adwaitaWindowExtend: 20px;
+adwaitaWindowTitle: WindowTitle(defaultWindowTitle) {
+	height: 37px;
+	fg: windowFg;
+	fgActive: windowFg;
+	style: TextStyle(defaultTextStyle) {
+		font: font(semibold 13px);
+	}
+}
+adwaitaTitleTextSkip: 12px;
+adwaitaTitleSideSkip: 3px;
+adwaitaTitleButtonWidth: 33px;
+adwaitaTitleButtonCircle: 22px;
+adwaitaTitleButtonIcon: 16px;
+
 windowShadow: icon {{ "window_shadow", windowShadowFg }};
 windowShadowShift: 1px;
 

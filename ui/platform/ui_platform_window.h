@@ -30,6 +30,7 @@ struct HitTestRequest;
 struct SystemCommandRequest;
 enum class HitTestResult;
 class DefaultTitleWidget;
+class AdwaitaWindowFrame;
 
 class BasicWindowHelper {
 public:
@@ -102,6 +103,7 @@ private:
 class DefaultWindowHelper final : public QObject, public BasicWindowHelper {
 public:
 	explicit DefaultWindowHelper(not_null<RpWidget*> window);
+	~DefaultWindowHelper();
 
 	not_null<RpWidget*> body() override;
 	RpWidget *titleWidget() override;
@@ -120,6 +122,7 @@ protected:
 private:
 	void init();
 	void updateRoundingOverlay();
+	void updateFrameActive();
 	[[nodiscard]] bool hasShadow() const;
 	[[nodiscard]] QMargins resizeArea() const;
 	[[nodiscard]] QMargins normalResizeArea() const;
@@ -135,6 +138,7 @@ private:
 	RoundRect _roundRect;
 	std::array<QImage, 4> _sides;
 	std::array<QImage, 4> _corners;
+	const std::unique_ptr<AdwaitaWindowFrame> _adwaitaFrame;
 	object_ptr<RpWidget> _roundingOverlay = { nullptr };
 	rpl::variable<Qt::WindowStates> _windowState = Qt::WindowNoState;
 	QRect _lastGeometry;
