@@ -12,7 +12,6 @@
 #include "ui/rp_widget.h"
 #include "ui/effects/animations.h"
 #include "ui/text/text_entity.h"
-#include "ui/text/text_custom_emoji.h"
 
 #include <rpl/variable.h>
 
@@ -24,10 +23,12 @@
 class QMenu;
 class QShortcut;
 class QTextEdit;
+class QTextBlock;
 class QContextMenuEvent;
-class Painter;
+class QPainter;
 
 namespace Ui::Text {
+struct MarkedContext;
 struct QuotePaintCache;
 } // namespace Ui::Text
 
@@ -156,6 +157,14 @@ public:
 	struct TabbedRequest {
 		bool backward = false;
 		bool handled = false;
+
+		// Set when Tab should follow the default focus order instead: in
+		// screen reader mode the buttons and settings around the fields
+		// are Tab stops, and a handler that would only pass the focus on
+		// to another field is expected to leave the request alone. One
+		// that uses Tab for something else - accepting a suggestion -
+		// goes ahead as usual.
+		bool defaultOrder = false;
 	};
 	static const QString kTagBold;
 	static const QString kTagItalic;
@@ -285,6 +294,7 @@ public:
 	using ContextMenuHook = Fn<void(ContextMenuRequest)>;
 
 	void setPlaceholderColorOverride(const style::color &color);
+	void updatePalette();
 
 	void setDocumentMargin(float64 margin);
 	void setAdditionalMargin(int margin);
@@ -459,13 +469,30 @@ private:
 		QString tag;
 		MarkdownActionType type = MarkdownActionType::ToggleTag;
 	};
+	struct InputMethodCommit {
+		[[nodiscard]] static bool Paste(
+			not_null<InputField*> field,
+			not_null<QInputMethodEvent*> e);
+		[[nodiscard]] static bool Perform(
+			not_null<QTextEdit*> edit,
+			not_null<QInputMethodEvent*> e,
+			Fn<void(not_null<QInputMethodEvent*>)> forward);
+	};
+	struct ContentsChange {
+		[[nodiscard]] static bool Compose(
+			QStringView before,
+			QStringView after,
+			int &position,
+			int &removed,
+			int &added);
+	};
 
 	void handleContentsChanged();
 	void refreshSpoilerOverlay();
 	void updateRootFrameFormat();
 	bool viewportEventInner(QEvent *e);
 
-	void updatePalette();
+	void applyPaletteColors(bool onlyIfChanged);
 	void refreshPlaceholder(const QString &text);
 	int placeholderSkipWidth() const;
 	[[nodiscard]] QMargins placeholderPaintMargins() const;
@@ -529,7 +556,7 @@ private:
 	// 4. Interrupting tags in which the text was inserted by any char except a letter.
 	// 5. Applying tags from "_insertedTags" in case we pasted text with tags, not just text.
 	// Rule 4 applies only if we inserted chars not in the middle of a tag (but at the end).
-	void processFormatting(int changedPosition, int changedEnd);
+	void processFormatting(int changedPosition, int changedEnd, bool exact);
 
 	void chopByMaxLength(int insertPosition, int insertLength);
 	void performUndoRedo(bool redo);
@@ -584,7 +611,20 @@ private:
 	void removeMarkdownTag(TextRange range, const QString &tag);
 	void finishMarkdownTagChange(
 		TextRange range,
-		const TextWithTags &textWithTags);
+		const TextWithTags &textWithTags,
+		bool keepBlocks = false);
+	bool formatAcrossBlocks(
+		TextRange range,
+		const TextWithTags &textWithTags,
+		const QString &tag);
+	void resetFormatAcrossBlocks(
+		QTextCursor &cursor,
+		TextRange range,
+		const QTextCharFormat &clean);
+	[[nodiscard]] std::optional<TextWithTags> linkLabelAcrossBlocks(
+		TextRange range,
+		const QString &link,
+		const TextWithTags &label);
 	void toggleSelectionMarkdown(const QString &tag);
 	void clearSelectionMarkdown();
 
@@ -668,10 +708,6 @@ private:
 	int _realInsertPosition = -1;
 	int _realCharsAdded = 0;
 
-	// Calculate the amount of emoji extra chars
-	// before _documentContentsChanges fire.
-	int _emojiSurrogateAmount = 0;
-
 	Fn<QString(QStringView)> _tagMimeProcessor;
 	std::unique_ptr<CustomFieldObject> _customObject;
 	std::optional<QTextCursor> _formattingCursorUpdate;
@@ -750,6 +786,9 @@ private:
 };
 
 void PrepareFormattingOptimization(not_null<QTextDocument*> document);
+
+[[nodiscard]] bool IsBlockTag(QStringView tag);
+[[nodiscard]] bool HasBlockTag(const QTextBlock &block);
 
 [[nodiscard]] int ComputeRealUnicodeCharactersCount(const QString &text);
 [[nodiscard]] int ComputeFieldCharacterCount(not_null<InputField*> field);
