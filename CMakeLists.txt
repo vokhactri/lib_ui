@@ -153,6 +153,8 @@ PRIVATE
     ui/platform/win/ui_windows_native_event_filter.h
     ui/platform/win/ui_utility_win.cpp
     ui/platform/win/ui_utility_win.h
+    ui/platform/ui_platform_window_adwaita.cpp
+    ui/platform/ui_platform_window_adwaita.h
     ui/platform/ui_platform_window_title.cpp
     ui/platform/ui_platform_window_title.h
     ui/platform/ui_platform_window.cpp

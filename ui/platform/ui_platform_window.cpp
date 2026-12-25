@@ -6,6 +6,7 @@
 //
 #include "ui/platform/ui_platform_window.h"
 
+#include "ui/platform/ui_platform_window_adwaita.h"
 #include "ui/platform/ui_platform_window_title.h"
 #include "ui/platform/ui_platform_utility.h"
 #include "ui/widgets/rp_window.h"
@@ -30,7 +31,9 @@ namespace {
 }
 
 [[nodiscard]] int Radius() {
-	return st::callRadius;
+	return AdwaitaTitleEnabled()
+		? st::adwaitaWindowRadius
+		: st::callRadius;
 }
 
 [[nodiscard]] std::array<QImage, 4> PrepareSides(
@@ -305,9 +308,14 @@ DefaultWindowHelper::DefaultWindowHelper(not_null<RpWidget*> window)
 , _body(Ui::CreateChild<RpWidget>(window.get()))
 , _roundRect(Radius(), st::windowBg)
 , _sides(PrepareSides(Shadow()))
-, _corners(PrepareCorners(Shadow(), Radius())) {
+, _corners(PrepareCorners(Shadow(), Radius()))
+, _adwaitaFrame(AdwaitaTitleEnabled()
+	? std::make_unique<AdwaitaWindowFrame>()
+	: nullptr) {
 	init();
 }
+
+DefaultWindowHelper::~DefaultWindowHelper() = default;
 
 void DefaultWindowHelper::init() {
 	if (WindowMarginsSupported()) {
@@ -417,10 +425,23 @@ void DefaultWindowHelper::init() {
 			}
 		} else if (e->type() == QEvent::WindowStateChange) {
 			_windowState = window()->windowState();
+		} else if (e->type() == QEvent::ActivationChange) {
+			updateFrameActive();
 		}
 	}, window()->lifetime());
 
 	QCoreApplication::instance()->installEventFilter(this);
+}
+
+void DefaultWindowHelper::updateFrameActive() {
+	if (!_adwaitaFrame || !_roundingOverlay) {
+		return;
+	}
+	const auto radius = Radius();
+	const auto outer = _roundingOverlay->rect();
+	const auto inner = outer.marginsRemoved(resizeArea()).marginsRemoved(
+		{ radius, radius, radius, radius });
+	_roundingOverlay->update(QRegion(outer) - inner);
 }
 
 void DefaultWindowHelper::updateRoundingOverlay() {
@@ -446,6 +467,7 @@ void DefaultWindowHelper::updateRoundingOverlay() {
 		const auto radius = Radius();
 		const auto radiusWithFix = radius - 1;
 		const auto radiusSize = QSize(radius, radius);
+		const auto line = _adwaitaFrame ? st::lineWidth : 0;
 		return clip.intersects(QRect(
 				rect.topLeft(),
 				radiusSize
@@ -458,7 +480,8 @@ void DefaultWindowHelper::updateRoundingOverlay() {
 			)) || clip.intersects(QRect(
 				rect.bottomRight() - QPoint(radiusWithFix, radiusWithFix),
 				radiusSize
-			)) || !rect.contains(clip);
+			)) || !rect.marginsRemoved(
+				{ line, line, line, line }).contains(clip);
 	}) | rpl::on_next([=](QRect clip) {
 		Painter p(_roundingOverlay);
 		const auto skip = resizeArea();
@@ -490,6 +513,10 @@ void DefaultWindowHelper::updateRoundingOverlay() {
 		}
 
 		p.setCompositionMode(QPainter::CompositionMode_SourceOver);
+		if (_adwaitaFrame) {
+			_adwaitaFrame->paint(p, rect, window()->isActiveWindow());
+			return;
+		}
 		Shadow::paint(p, rect, window()->width(), Shadow(), _sides, _corners);
 	}, _roundingOverlay->lifetime());
 }
@@ -520,6 +547,10 @@ QMargins DefaultWindowHelper::resizeArea() const {
 		return QMargins();
 	}
 
+	if (_adwaitaFrame && hasShadow()) {
+		const auto extend = st::adwaitaWindowExtend;
+		return { extend, extend, extend, extend };
+	}
 	return Shadow().extend;
 }
 

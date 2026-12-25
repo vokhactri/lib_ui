@@ -7,6 +7,7 @@
 #include "ui/platform/ui_platform_window_title.h"
 
 #include "ui/platform/ui_platform_utility.h"
+#include "ui/platform/ui_platform_window_adwaita.h"
 #include "ui/widgets/buttons.h"
 #include "ui/widgets/shadow.h"
 #include "ui/ui_utility.h"
@@ -24,6 +25,11 @@
 
 namespace Ui {
 namespace Platform {
+namespace {
+
+constexpr auto kAdwaitaInactiveOpacity = 0.5;
+
+} // namespace
 
 bool SemiNativeSystemButtonProcessing() {
 	return ::Platform::IsWindows11OrGreater();
@@ -185,6 +191,10 @@ QRect TitleControls::geometry() const {
 	add(_maximizeRestore);
 	add(_close);
 	return result;
+}
+
+QMargins TitleControls::sides() const {
+	return _sides;
 }
 
 not_null<RpWidget*> TitleControls::parent() const {
@@ -379,7 +389,7 @@ void TitleControls::updateControlsPosition() {
 	const auto updateBySide = [&](
 			const std::vector<Control> &controls,
 			bool right) {
-		auto position = 0;
+		auto position = _buttons->sideSkip();
 		for (const auto &control : controls) {
 			const auto widget = controlWidget(control);
 			if (!widget || ranges::contains(visitedControls, control)) {
@@ -395,10 +405,12 @@ void TitleControls::updateControlsPosition() {
 			position += widget->width();
 			visitedControls.push_back(control);
 		}
+		return position;
 	};
 
-	updateBySide(controlsLeft, false);
-	updateBySide(controlsRight, true);
+	const auto left = updateBySide(controlsLeft, false);
+	const auto right = updateBySide(controlsRight, true);
+	_sides = QMargins(left, 0, right, 0);
 }
 
 void TitleControls::handleWindowStateChanged(Qt::WindowStates state) {
@@ -429,9 +441,33 @@ std::shared_ptr<TitleControlsLayout> TitleControlsLayout::Instance() {
 
 DefaultTitleWidget::DefaultTitleWidget(not_null<RpWidget*> parent)
 : RpWidget(parent)
-, _controls(this, st::defaultWindowTitle)
+, _adwaita(AdwaitaTitleEnabled())
+, _controls(
+	this,
+	_adwaita ? st::adwaitaWindowTitle : st::defaultWindowTitle,
+	(_adwaita
+		? std::unique_ptr<AbstractTitleButtons>(
+			std::make_unique<AdwaitaTitleButtons>())
+		: std::make_unique<IconTitleButtons>()))
 , _shadow(this, st::titleShadow) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
+	if (_adwaita) {
+		setupAdwaita();
+	}
+}
+
+void DefaultTitleWidget::setupAdwaita() {
+	base::install_event_filter(this, window(), [=](not_null<QEvent*> e) {
+		const auto type = e->type();
+		if (type == QEvent::WindowTitleChange
+			|| type == QEvent::ActivationChange) {
+			update();
+		}
+		return base::EventFilterResult::Continue;
+	});
+	_controls.layout().changes() | rpl::on_next([=] {
+		update();
+	}, lifetime());
 }
 
 not_null<const style::WindowTitle*> DefaultTitleWidget::st() const {
@@ -461,9 +497,37 @@ void DefaultTitleWidget::setResizeEnabled(bool enabled) {
 
 void DefaultTitleWidget::paintEvent(QPaintEvent *e) {
 	const auto active = window()->isActiveWindow();
-	QPainter(this).fillRect(
+	auto p = QPainter(this);
+	p.fillRect(
 		e->rect(),
 		active ? _controls.st()->bgActive : _controls.st()->bg);
+	if (_adwaita) {
+		paintAdwaitaText(p, active);
+	}
+}
+
+void DefaultTitleWidget::paintAdwaitaText(QPainter &p, bool active) {
+	const auto &st = *_controls.st();
+	const auto &font = st.style.font;
+	const auto skip = st::adwaitaTitleTextSkip;
+	const auto available = rect().marginsRemoved(
+		_controls.sides() + QMargins(skip, 0, skip, 0));
+	if (available.width() <= 0) {
+		return;
+	}
+	const auto title = window()->windowTitle();
+	const auto text = font->elided(title, available.width());
+	const auto textWidth = std::min(font->width(text), available.width());
+	const auto left = std::clamp(
+		(width() - textWidth) / 2,
+		available.x(),
+		available.x() + available.width() - textWidth);
+	if (!active) {
+		p.setOpacity(kAdwaitaInactiveOpacity);
+	}
+	p.setFont(font);
+	p.setPen(st.fgActive);
+	p.drawText(left, (height() - font->height) / 2 + font->ascent, text);
 }
 
 void DefaultTitleWidget::resizeEvent(QResizeEvent *e) {

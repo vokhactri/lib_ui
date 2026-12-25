@@ -91,6 +91,9 @@ public:
 		bool maximized,
 		const style::WindowTitle &st) = 0;
 	virtual void notifySynteticOver(TitleControl control, bool over) = 0;
+	[[nodiscard]] virtual int sideSkip() const {
+		return 0;
+	}
 
 	virtual ~AbstractTitleButtons() = default;
 };
@@ -131,6 +134,7 @@ public:
 	[[nodiscard]] not_null<const style::WindowTitle*> st() const;
 	[[nodiscard]] TitleControlsLayout &layout() const;
 	[[nodiscard]] QRect geometry() const;
+	[[nodiscard]] QMargins sides() const;
 	void setResizeEnabled(bool enabled);
 	void raise();
 
@@ -163,6 +167,7 @@ private:
 	bool _maximizedState = false;
 	bool _activeState = false;
 	bool _resizeEnabled = true;
+	QMargins _sides;
 
 };
 
@@ -214,6 +219,10 @@ protected:
 	void mouseDoubleClickEvent(QMouseEvent *e) override;
 
 private:
+	void setupAdwaita();
+	void paintAdwaitaText(QPainter &p, bool active);
+
+	const bool _adwaita = false;
 	TitleControls _controls;
 	object_ptr<Ui::PlainShadow> _shadow;
 	bool _mousePressed = false;
